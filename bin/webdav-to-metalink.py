@@ -12,7 +12,7 @@ import xml.etree.cElementTree as ET
 import base64
 import sys
 import argparse
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
 class AbstractFileWalker:
     """ An abstract class that supports walks a WebDAV
@@ -78,7 +78,7 @@ class AbstractFileWalker:
 
     def _processFile(self, item):
         abs_path = item["path"]
-        url = self.prefix + abs_path
+        url = self.prefix + quote(abs_path)
         rel_path = abs_path[1+len(self.start_path):]
         size = item["size"]
         checksums = self._buildChecksums(abs_path)
