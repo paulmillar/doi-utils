@@ -98,6 +98,11 @@ class AbstractFileWalker:
         print("Processing dir " + dir)
         self.acceptDirectory(dir)
         for item in self.client.list(dir, get_info=True):
+
+            #  Avoid loops if WebDAV server returns information about the parent
+            if item["path"] == dir:
+                continue
+
             isDir = item["isdir"]
             if isDir:
                 self._processDir(item["path"])
