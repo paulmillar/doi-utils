@@ -2,6 +2,10 @@
 #
 #  Generate a metalink file for a WebDAV directory.  This script also
 #  supports extracting checksum information.
+#
+#  To install dependency:
+#
+#      pip install webdavclient3
 
 from webdav3.client import Client
 import xml.etree.cElementTree as ET
