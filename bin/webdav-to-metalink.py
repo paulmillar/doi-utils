@@ -12,7 +12,7 @@ import xml.etree.cElementTree as ET
 import base64
 import sys
 import argparse
-from urllib.parse import urlparse, quote
+from urllib.parse import urlparse, quote, unquote
 
 class AbstractFileWalker:
     """ An abstract class that supports walks a WebDAV
@@ -32,7 +32,7 @@ class AbstractFileWalker:
         if parsed_url.scheme != "https":
             raise Exception('Bad scheme \"%s\" (perhaps "https"?)' % parsed_url.scheme)
 
-        self.start_path = parsed_url.path
+        self.start_path = unquote(parsed_url.path)
         self.prefix = parsed_url.scheme + "://" + parsed_url.netloc
         self.client = self._build_client(parsed_url)
 
