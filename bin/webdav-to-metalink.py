@@ -130,6 +130,9 @@ class MetalinkFileWalker(AbstractFileWalker):
         self.root = ET.Element("{%s}metalink" % self.xml_namespace)
         self.output = args.output [0] if args.output else (self.start_path[1:].replace("/","_") + ".meta4")
         self.location = args.location [0] if args.location else None
+        self.nFiles = 0
+        self.nDirs = 0
+        self.totalSize = 0
 
     def acceptFile(self, url, abs_path, rel_path, size, checksums):
         file = ET.SubElement(self.root, "file", name=rel_path)
@@ -142,12 +145,31 @@ class MetalinkFileWalker(AbstractFileWalker):
         ET.SubElement(file, "size").text = size
         for alg, value in checksums.items():
             ET.SubElement(file, "hash", type=alg).text = value
+        self.nFiles += 1
+        self.totalSize += int(size)
+
+    def acceptDirectory(self, abs_path):
+        self.nDirs += 1
+
 
     def printTree(self):
         tree = ET.ElementTree(self.root)
         tree.write(self.output, xml_declaration=True)
         print("Wrote dataset metalink: %s" % self.output)
 
+    def printSummary(self):
+        print("\nSummary:")
+        print("    Number of files: %d" % self.nFiles)
+        print("    Number of directories: %d" % self.nDirs)
+        print("    Data size: %s" % format_bytes(self.totalSize))
+
+def format_bytes(size_bytes: int) -> str:
+    """Convert raw bytes into a human-readable string (base 1024)."""
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
+        if abs(size_bytes) < 1024.0:
+            return f"{size_bytes:.2f} {unit}"
+        size_bytes /= 1024.0
+    return f"{size_bytes:.2f} EiB"
 
 def main(argv):
     parser = argparse.ArgumentParser(description='Walk a WebDAV server, building metalink file.')
@@ -163,6 +185,7 @@ def main(argv):
     walker = MetalinkFileWalker(args)
     walker.start()
     walker.printTree()
+    walker.printSummary()
 
 if __name__ == "__main__":
     main(sys.argv[1:])
