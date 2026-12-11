@@ -8,8 +8,10 @@
 #      pip install webdavclient3
 
 from webdav3.client import Client
+import http.client
 import xml.etree.cElementTree as ET
 import base64
+import logging
 import sys
 import argparse
 from urllib.parse import urlparse, quote, unquote
@@ -26,6 +28,8 @@ class AbstractFileWalker:
     }
 
     def __init__(self, args):
+        logging.basicConfig()
+
         parsed_url = urlparse(args.url)
         if parsed_url.scheme == "davs":
             parsed_url.scheme = "https"
@@ -33,8 +37,18 @@ class AbstractFileWalker:
             raise Exception('Bad scheme \"%s\" (perhaps "https"?)' % parsed_url.scheme)
 
         self.start_path = unquote(parsed_url.path)
+
         self.prefix = parsed_url.scheme + "://" + parsed_url.netloc
         self.client = self._build_client(parsed_url)
+
+        if args.http_headers:
+            print("Enabling HTTP header tracking.")
+            http.client.HTTPConnection.debuglevel = 1
+            logging.getLogger().setLevel(logging.DEBUG)
+            requests_log = logging.getLogger("urllib3")
+            requests_log.setLevel(logging.DEBUG)
+            requests_log.propagate = True
+
 
     def _build_client(self, parsed_url):
         options = {}
@@ -177,6 +191,9 @@ def main(argv):
 
     parser.add_argument('-o', '--output', nargs=1, metavar='FILE',
                         help="the name of the filename, which should have the '.meta4' extension.  If not specified then an auto-generated filename is used.")
+
+    parser.add_argument("--http-headers", action="store_true",
+                        help="Show HTTP headers.")
 
     parser.add_argument('--location', nargs=1, metavar='COUNTRY',
                         help="The country within which the WebDAV server resides.  COUNTRY is an ISO 3166-1 2-alpha code.")
