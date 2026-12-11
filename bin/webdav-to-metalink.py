@@ -36,7 +36,11 @@ class AbstractFileWalker:
         if parsed_url.scheme != "https":
             raise Exception('Bad scheme \"%s\" (perhaps "https"?)' % parsed_url.scheme)
 
-        self.start_path = unquote(parsed_url.path)
+        path = unquote(parsed_url.path).removesuffix("/")
+        if len(path) <= 1 or not path.endswith("/"):
+            self.start_path = path
+        else:
+            self.start_path = path[:-1]
 
         self.prefix = parsed_url.scheme + "://" + parsed_url.netloc
         self.client = self._build_client(parsed_url)
