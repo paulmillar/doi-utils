@@ -15,6 +15,24 @@ import logging
 import sys
 import argparse
 from urllib.parse import urlparse, quote, unquote
+from collections import deque
+import time
+from functools import wraps
+
+def retry_on_exception(max_attempts: int = 3, delay: float = 1.0, exceptions=(Exception,)):
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            for attempt in range(max_attempts):
+                try:
+                    return func(*args, **kwargs)
+                except exceptions:
+                    if attempt == max_attempts - 1:
+                        raise  # Preserves the exact original traceback
+                    time.sleep(delay * (2 ** attempt))  # Simple exponential backoff
+        return wrapper
+    return decorator
+
 
 class AbstractFileWalker:
     """ An abstract class that supports walks a WebDAV
@@ -53,6 +71,13 @@ class AbstractFileWalker:
             requests_log.setLevel(logging.DEBUG)
             requests_log.propagate = True
 
+        if args.connection_pool:
+            #http.client.HTTPConnection.debuglevel = 1
+            logging.getLogger("urllib3.connectionpool").setLevel(logging.DEBUG)
+
+        # FIFO queues
+        self.pending_files = deque()
+        self.pending_dirs = deque([self.start_path])
 
     def _build_client(self, parsed_url):
         options = {}
@@ -83,7 +108,19 @@ class AbstractFileWalker:
         return client
 
     def start(self):
-        self._processDir(self.start_path)
+        print("Scanning directories...")
+        # Process all directories
+        while self.pending_dirs:
+            path = self.pending_dirs.popleft()
+            self._processDir(path)
+
+        # Process all files
+        print("Scanning files...")
+        while self.pending_files:
+            item = self.pending_files.popleft()
+            print("    processing: " + item["path"])
+            self._processFile(item)
+
 
     def _addDcacheChecksums(self, item, file):
         checksums = self.client.get_property(item["path"], self.dcache_checksums_qname);
@@ -94,6 +131,7 @@ class AbstractFileWalker:
                     value = base64.b64decode(value).hex()
                 ET.SubElement(file, "hash", type=alg).text = value
 
+    @retry_on_exception(max_attempts=3, delay=0.5, exceptions=(ConnectionError, TimeoutError))
     def _processFile(self, item):
         abs_path = item["path"]
         url = self.prefix + quote(abs_path)
@@ -112,10 +150,13 @@ class AbstractFileWalker:
         return checksums
 
 
+    @retry_on_exception(max_attempts=3, delay=0.5, exceptions=(ConnectionError, TimeoutError))
     def _processDir(self, dir):
         print("Processing dir " + dir)
         self.acceptDirectory(dir)
-        for item in self.client.list(dir, get_info=True):
+        result = self.client.list(dir, get_info=True)
+
+        for item in result:
 
             #  Avoid loops if WebDAV server returns information about the parent
             if item["path"] == dir:
@@ -123,9 +164,10 @@ class AbstractFileWalker:
 
             isDir = item["isdir"]
             if isDir:
-                self._processDir(item["path"])
+                child_path = item["path"]
+                self.pending_dirs.append(child_path)
             else:
-                self._processFile(item)
+                self.pending_files.append(item)
 
     def acceptFile(self, url, abs_path, rel_path, size, checksums):
         pass
@@ -198,6 +240,9 @@ def main(argv):
 
     parser.add_argument("--http-headers", action="store_true",
                         help="Show HTTP headers.")
+
+    parser.add_argument("--connection-pool", action="store_true",
+                        help="Show connection pool diagnostics.")
 
     parser.add_argument('--location', nargs=1, metavar='COUNTRY',
                         help="The country within which the WebDAV server resides.  COUNTRY is an ISO 3166-1 2-alpha code.")
