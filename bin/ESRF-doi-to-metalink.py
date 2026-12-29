@@ -11,6 +11,7 @@
 #
 
 import requests
+import os
 import sys
 import json
 import xml.etree.cElementTree as ET
@@ -29,6 +30,8 @@ def main():
                   help="don't include file size.  See https://github.com/aria2/aria2/issues/2051")
     parser.add_option("-f", action="store_true", dest="follow_redirection", default=False,
                   help="resolve download URLs by following any redirections.")
+    parser.add_option("-o", "--output", metavar="FILE_OR_DIR",
+                  help="write a single dataset to FILE, or write datasets using their normal filenames in an existing DIR.")
     (options, args) = parser.parse_args()
     if len(args) != 1:
         parser.error("incorrect number of arguments")
@@ -64,9 +67,26 @@ def main():
         print("No datasets found for DOI %s" % doi)
         sys.exit(1)
 
-    for dataset in doi_info:
+    outputs = ["%s.meta4" % dataset["name"] for dataset in doi_info]
+    if options.output is not None:
+        if os.path.isdir(options.output):
+            # Keep each generated filename within the selected directory.
+            if any(not name or name in (".", "..") or "/" in name or "\\" in name
+                   or os.path.splitdrive(name)[0]
+                   for name in (dataset["name"] for dataset in doi_info)):
+                parser.error("invalid dataset name for output directory")
+            if len(set(map(os.path.normcase, outputs))) != len(outputs):
+                parser.error("duplicate dataset names would overwrite output files")
+            outputs = [os.path.join(options.output, name) for name in outputs]
+            if any(os.path.islink(output) for output in outputs):
+                parser.error("generated output filename is a symbolic link")
+        elif len(doi_info) == 1:
+            outputs = [options.output]
+        else:
+            parser.error("multiple datasets require an existing directory for --output")
+
+    for dataset, output in zip(doi_info, outputs):
         dataset_id = dataset["id"]
-        dataset_name = dataset["name"]
 
         r = requests.get("https://icatplus.esrf.fr/catalogue/%s/dataset/id/%s/datafile" % (sessionId, dataset_id))
         r.raise_for_status()
@@ -92,7 +112,6 @@ def main():
         ET.SubElement(root, "origin").text = "doi:%s" % (doi)
 
         tree = ET.ElementTree(root)
-        output = "%s.meta4" % dataset_name
         tree.write(output, xml_declaration=True)
         print("Wrote dataset metalink: %s" % output)
 
